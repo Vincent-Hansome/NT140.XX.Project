@@ -1,0 +1,12 @@
+<section class="page workspace-page" data-staff-workspace data-workspace="<%= workspace %>">
+  <% if (workspace === 'accounts') { %>
+    <a class="member-back" href="/admin">← Quản trị cửa hàng</a>
+  <% } %>
+  <h1><%= pageTitle %></h1>
+  <%- include('../partials/workspace-search', workspace === 'warehouse'
+    ? { searchLabel: 'Tìm sản phẩm', searchHint: 'ID hoặc tên sản phẩm', maxLength: 120 }
+    : { searchLabel: 'Tìm tài khoản theo email', searchHint: 'Email đầy đủ của tài khoản', maxLength: 100 }) %>
+  <p class="form-message" data-workspace-message role="status"></p>
+  <div class="workspace-results" data-workspace-results></div>
+  <button class="button button-outline" type="button" data-workspace-more hidden>Xem thêm</button>
+</section>

@@ -62,7 +62,7 @@ const fakeDb = {
     if (normalizedSql === 'SELECT id FROM users WHERE id = ?') {
       return [users.has(params[0]) ? [{ id: params[0] }] : []];
     }
-    if (normalizedSql === 'SELECT id, product_id FROM cart_items WHERE id = ? AND user_id = ?') {
+    if (normalizedSql === 'SELECT id, product_id, variant_id FROM cart_items WHERE id = ? AND user_id = ?') {
       return [cartItems.filter(item => item.id === params[0] && item.user_id === params[1])];
     }
 
@@ -99,6 +99,18 @@ const fakeDb = {
       const user = users.get(id);
       if (user) users.set(id, { ...user, name });
       return [{ affectedRows: user ? 1 : 0 }];
+    }
+
+    if (normalizedSql === 'UPDATE users SET role = ? WHERE id = ? AND role IN (?, ?, ?)') {
+      const [role, id, ...allowedRoles] = params;
+      const user = users.get(id);
+      if (!user || !allowedRoles.includes(user.role)) return [{ affectedRows: 0 }];
+      user.role = role;
+      return [{ affectedRows: 1 }];
+    }
+
+    if (normalizedSql.startsWith('SELECT id, name, stock FROM products WHERE id < ?')) {
+      return [products.filter(product => product.id < params[0])];
     }
 
     if (normalizedSql === 'UPDATE users SET password = ? WHERE id = ?') {
@@ -216,9 +228,10 @@ const fakeDb = {
       return [cartItems.filter((item) => item.user_id === params[0])];
     }
 
-    if (normalizedSql === 'SELECT id, quantity FROM cart_items WHERE user_id = ? AND product_id = ?') {
+    if (normalizedSql.includes('FROM product_variants WHERE product_id = ? ORDER BY id')) return [[]];
+    if (normalizedSql === 'SELECT id, quantity FROM cart_items WHERE user_id = ? AND product_id = ? AND variant_id = ?') {
       return [cartItems
-        .filter((item) => item.user_id === params[0] && item.product_id === params[1])
+        .filter((item) => item.user_id === params[0] && item.product_id === params[1] && (item.variant_id || 0) === params[2])
         .map(({ id, quantity }) => ({ id, quantity }))];
     }
 
@@ -235,10 +248,10 @@ const fakeDb = {
       return [{ affectedRows: item ? 1 : 0 }];
     }
 
-    if (normalizedSql === 'INSERT INTO cart_items (user_id, product_id, quantity) VALUES (?, ?, ?)') {
-      const [userId, productId, quantity] = params;
+    if (normalizedSql === 'INSERT INTO cart_items (user_id, product_id, quantity, variant_id) VALUES (?, ?, ?, ?)') {
+      const [userId, productId, quantity, variant_id] = params;
       const id = Math.max(0, ...cartItems.map((item) => item.id)) + 1;
-      cartItems.push({ id, user_id: userId, product_id: productId, quantity, name: 'Test product' });
+      cartItems.push({ id, user_id: userId, product_id: productId, quantity, variant_id, name: 'Test product' });
       return [{ insertId: id }];
     }
 
@@ -613,6 +626,49 @@ test('uses the current database role instead of a stale JWT role or request body
   assert.equal((await request('/api/orders/admin/all', { token: regularUserToken })).response.status, 403);
 });
 
+test('admin can switch and revoke staff access using the same signed-in session', async () => {
+  const id = 401;
+  users.set(id, { id, name: 'Staff User', email: 'staff@example.test', role: 'user', token_version: 0 });
+  const token = tokenFor({ id }, { expiresIn: '5m' });
+  const admin = tokenFor({ id: 2 }, { expiresIn: '5m' });
+  const setRole = (role, actor = admin, target = id) => request('/api/users/staff/' + target + '/role', {
+    token: actor, method: 'PATCH', body: { role }
+  });
+  const status = async (url, options = {}) => (await request(url, { token, ...options })).response.status;
+  try {
+    assert.equal((await setRole('warehouse_manager', token)).response.status, 403);
+    assert.equal((await setRole('admin')).response.status, 400);
+    assert.equal((await setRole('user', admin, 2)).response.status, 404);
+    const adminWorkspace = await request('/admin/staff', { token: admin, viaProxy: true });
+    assert.equal(adminWorkspace.response.status, 200);
+    assert.match(adminWorkspace.data, /Phân quyền nhân viên/);
+    assert.equal((await setRole('warehouse_manager')).response.status, 200);
+    assert.equal(await status('/api/products/stock'), 200);
+    assert.equal(await status('/staff/warehouse', { viaProxy: true }), 200);
+    assert.equal(await status('/staff/orders', { viaProxy: true }), 403);
+    assert.equal(await status('/api/orders/admin/all'), 403);
+    assert.equal(await status('/api/orders/admin/10/status', { method: 'PATCH', body: { status: 'confirmed' } }), 403);
+    assert.equal(await status('/api/products/1', { method: 'PUT', body: { price: 1 } }), 403);
+    assert.equal(await status('/api/products/1/stock', { method: 'PUT', body: { price: 1 } }), 400);
+    assert.equal((await setRole('order_manager')).response.status, 200);
+    assert.equal(await status('/api/products/stock'), 403);
+    assert.equal(await status('/api/products/1/stock', { method: 'PUT', body: {} }), 403);
+    assert.equal(await status('/api/orders/admin/all'), 200);
+    assert.equal(await status('/api/orders/admin/coupons'), 403);
+    assert.equal(await status('/api/orders/admin/returns'), 403);
+    assert.equal(await status('/admin/staff', { viaProxy: true }), 403);
+    const workspace = await request('/staff/orders', { token, viaProxy: true });
+    assert.equal(workspace.response.status, 200);
+    assert.match(workspace.data, /Tìm đơn hàng/);
+    assert.doesNotMatch(workspace.data, /data-create-coupon/);
+    assert.equal((await setRole('user')).response.status, 200);
+    assert.equal(await status('/api/orders/admin/all'), 403);
+    assert.equal((await request('/api/users/me', { token })).data.role, 'user');
+  } finally {
+    users.delete(id);
+  }
+});
+
 test('profile returns only the authenticated user fields and rejects mass-assignment fields', async () => {
   const originalUser = { ...users.get(1) };
   const originalAdmin = { ...users.get(2) };
@@ -757,7 +813,7 @@ test('cart item reads and mutations are scoped to the authenticated user and val
     assert.equal(forbiddenUpdate.response.status, 404);
     assert.equal(cartItems.find((item) => item.id === 202).quantity, 1);
     assert.equal(queryLog.some(({ sql }) => sql.startsWith('UPDATE cart_items')), false);
-    assert.ok(queryLog.some(({ sql, params }) => sql.startsWith('SELECT id, product_id FROM cart_items') && params[0] === 202 && params[1] === 1));
+    assert.ok(queryLog.some(({ sql, params }) => sql.startsWith('SELECT id, product_id, variant_id FROM cart_items') && params[0] === 202 && params[1] === 1));
 
     const forbiddenDelete = await request('/api/cart/202', { token: userAToken, method: 'DELETE' });
     assert.equal(forbiddenDelete.response.status, 404);

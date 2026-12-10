@@ -9,8 +9,49 @@ const {
   validateNewPassword
 } = require('../utils/authValidation');
 const { logControllerError } = require('../utils/controllerLogger');
+const { isValidId } = require('../middlewares/idValidationMiddleware');
+
+const staffRoles = ['user', 'warehouse_manager', 'order_manager'];
+
+exports.listStaffAccounts = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { before, email = '' } = req.query;
+  if ((before !== undefined && !isValidId(before)) || typeof email !== 'string' || email.length > 100) {
+    return res.status(400).json({ message: 'Email hoặc vị trí trong danh sách không hợp lệ.' });
+  }
+  try {
+    const params = [...staffRoles, Number(before ?? 2147483648)];
+    const exactEmail = email.trim();
+    if (exactEmail) params.push(exactEmail);
+    const [rows] = await db.query('SELECT id, name, email, role FROM users ' +
+      'WHERE role IN (?, ?, ?) AND id < ? ' + (exactEmail ? 'AND email = ? ' : '') +
+      'ORDER BY id DESC LIMIT 51', params);
+    const items = rows.slice(0, 50);
+    res.json({ items, next: rows.length > 50 ? items.at(-1).id : null });
+  } catch (err) {
+    logControllerError('userController', 'listStaffAccounts', err);
+    sendDatabaseError(res, err);
+  }
+};
+
+exports.setStaffRole = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!isObjectBody(req.body) || Object.keys(req.body).length !== 1 || !staffRoles.includes(req.body.role)) {
+    return res.status(400).json({ message: 'Role nghiệp vụ không hợp lệ.' });
+  }
+  try {
+    const [result] = await db.query('UPDATE users SET role = ? WHERE id = ? AND role IN (?, ?, ?)',
+      [req.body.role, req.params.id, ...staffRoles]);
+    if (!result.affectedRows) return res.status(404).json({ message: 'Không tìm thấy tài khoản có thể phân quyền.' });
+    res.json({ role: req.body.role });
+  } catch (err) {
+    logControllerError('userController', 'setStaffRole', err);
+    sendDatabaseError(res, err);
+  }
+};
 
 exports.getProfile = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const [rows] = await db.query('SELECT id, name, email, role, created_at FROM users WHERE id = ?', [req.user.id]);
     if (rows.length === 0) return res.status(404).json({ message: 'User not found' });

@@ -59,3 +59,10 @@ exports.requireAdmin = (req, res, next) => {
 
   return next();
 };
+
+function requireStaffRole(role) {
+  return (req, res, next) => req.user?.role === role ? next() : exports.requireAdmin(req, res, next);
+}
+
+exports.requireWarehouse = requireStaffRole('warehouse_manager');
+exports.requireOrderManager = requireStaffRole('order_manager');
