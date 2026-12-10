@@ -37,7 +37,7 @@ exports.register = async (req, res) => {
       return res.status(409).json({ message: 'Email already registered' });
     }
 
-    const hashed = await bcrypt.hash(password, 10);
+    const hashed = await bcrypt.hash(password, 5);
     await db.query(
       'INSERT INTO users (name, email, password) VALUES (?, ?, ?)',
       [normalizedName, normalizedEmail, hashed]

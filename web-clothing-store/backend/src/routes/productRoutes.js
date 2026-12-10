@@ -7,6 +7,7 @@ const { validateIdParam } = require('../middlewares/idValidationMiddleware');
 const upload = require('../middlewares/uploadMiddleware');
 
 router.get('/', productController.getAll);
+router.get('/search', requireAuth, productController.search); //Chain1:
 router.get('/:id/variants', validateIdParam, variants.list);
 router.put('/:id/variants', requireAuth, requireAdmin, validateIdParam, variants.save);
 router.get('/:id', validateIdParam, productController.getById);

@@ -10,12 +10,12 @@
       <label>Email<input name="email" type="email" required maxlength="100" autocomplete="email" placeholder="ban@email.com"></label>
       <label>Mật khẩu
         <% if (registering) { %>
-          <input name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="register-password-hint">
+          <input name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" aria-describedby="register-password-hint">
         <% } else { %>
           <input name="password" type="password" required autocomplete="current-password">
         <% } %>
       </label>
-      <% if (registering) { %><small id="register-password-hint">Ít nhất 12 ký tự, tối đa 72 byte UTF-8.</small><% } %>
+      <% if (registering) { %><small id="register-password-hint">Ít nhất 8 ký tự, tối đa 72 byte UTF-8.</small><% } %>
       <p class="form-message" data-auth-message role="status"></p>
       <button class="button button-dark" type="submit"><%= registering ? 'Tạo tài khoản' : 'Đăng nhập' %> <span aria-hidden="true">→</span></button>
     </form>

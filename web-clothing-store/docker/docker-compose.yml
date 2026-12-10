@@ -17,7 +17,7 @@ services:
       - ../database/seeders/02_catalog.sql:/docker-entrypoint-initdb.d/02_catalog.sql:ro
 
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root --password=\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping --protocol=tcp -h 127.0.0.1 --silent"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -32,9 +32,6 @@ services:
 
     container_name: webapp_backend
     restart: unless-stopped
-
-    ports:
-      - "127.0.0.1:3001:3001"
 
     environment:
       NODE_ENV: ${NODE_ENV:-production}
@@ -51,7 +48,7 @@ services:
         condition: service_healthy
 
     volumes:
-      - ../backend/uploads:/app/uploads
+      - uploads:/app/uploads
 
     healthcheck:
       test: ["CMD", "node", "-e", "const request=require('node:http').get('http://127.0.0.1:3001/ready', (response) => process.exit(response.statusCode === 200 ? 0 : 1));request.setTimeout(2500,()=>{request.destroy();process.exit(1)});request.on('error',()=>process.exit(1))"]
@@ -100,10 +97,11 @@ services:
     restart: unless-stopped
 
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
 
     volumes:
       - ../gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../gateway/backup:/var/www/backup:ro
 
     depends_on:
       frontend:
@@ -120,6 +118,11 @@ services:
 
 volumes:
   db_data:
+    external: true
+    name: moc-customer-support_db_data
+  uploads:
+    external: true
+    name: moc-customer-support_support_uploads
 
 networks:
   webapp_network:

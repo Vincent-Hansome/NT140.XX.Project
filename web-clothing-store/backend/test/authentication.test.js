@@ -940,7 +940,7 @@ test('registration validates email, name and password types and enforces the new
     { name: 'N'.repeat(51), email: 'new@example.test', password: 'LongPassword#2026' },
     { name: 'New User', email: `${'a'.repeat(89)}@example.test`, password: 'LongPassword#2026' },
     { name: 'New User', email: 'new@example.test', password: { value: 'LongPassword#2026' } },
-    { name: 'New User', email: 'new@example.test', password: 'Short#123' },
+    { name: 'New User', email: 'new@example.test', password: 'Short#1' },
     { name: 'New User', email: 'new@example.test', password: 'P'.repeat(73) }
   ];
 
@@ -966,7 +966,7 @@ test('registration follows the schema email UNIQUE constraint; duplicate names r
 
   const duplicateName = await request('/api/auth/register', {
     method: 'POST',
-    body: { name: 'Regular User', email: 'new-account@example.test', password: 'StartPassword#2026' }
+    body: { name: 'Regular User', email: 'new-account@example.test', password: 'Start#26' }
   });
   assert.equal(duplicateName.response.status, 201);
   assert.equal(users.get(3).name, 'Regular User');
@@ -1007,11 +1007,11 @@ test('password changes require authentication, the current password and the auth
 
 test('password changes reject weak or oversized new passwords and do not return password hashes', async () => {
   const userToken = tokenFor({ id: 3, exp: Math.floor(Date.now() / 1000) + 300 });
-  for (const newPassword of ['TooShort#1', 'P'.repeat(73), '界'.repeat(25)]) {
+  for (const newPassword of ['Short#1', 'P'.repeat(73), '界'.repeat(25)]) {
     const result = await request('/api/users/me', {
       token: userToken,
       method: 'PUT',
-      body: { currentPassword: 'StartPassword#2026', newPassword }
+      body: { currentPassword: 'Start#26', newPassword }
     });
     assert.equal(result.response.status, 400);
   }
@@ -1019,7 +1019,7 @@ test('password changes reject weak or oversized new passwords and do not return 
   const changed = await request('/api/users/me', {
     token: userToken,
     method: 'PUT',
-    body: { currentPassword: 'StartPassword#2026', newPassword: 'ChangedPassword#2026' }
+    body: { currentPassword: 'Start#26', newPassword: 'ChangedPassword#2026' }
   });
   assert.equal(changed.response.status, 200);
   assert.deepEqual(changed.data, { message: 'Password changed. Please sign in again.', reauthenticate: true });

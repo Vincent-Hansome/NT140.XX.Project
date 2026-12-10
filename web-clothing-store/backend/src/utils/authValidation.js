@@ -1,6 +1,6 @@
 const NAME_MAX_LENGTH = 50;
 const EMAIL_MAX_LENGTH = 100;
-const NEW_PASSWORD_MIN_LENGTH = 12;
+const NEW_PASSWORD_MIN_LENGTH = 8;
 const NEW_PASSWORD_MAX_BYTES = 72;
 const LOGIN_PASSWORD_MAX_BYTES = 1024;
 
@@ -38,7 +38,7 @@ function validateLoginPassword(value) {
 
 function validateNewPassword(value) {
   if (typeof value !== 'string') return 'New password must be a string';
-  if (Array.from(value).length < NEW_PASSWORD_MIN_LENGTH) return 'New password must be at least 12 characters';
+  if (Array.from(value).length < NEW_PASSWORD_MIN_LENGTH) return `New password must be at least ${NEW_PASSWORD_MIN_LENGTH} characters`;
   if (Buffer.byteLength(value, 'utf8') > NEW_PASSWORD_MAX_BYTES) return 'New password must be at most 72 UTF-8 bytes';
   return null;
 }
