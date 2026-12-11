@@ -69,7 +69,11 @@
     summary.append(meta);
     const body = element('div', 'support-ticket-content');
     if (ticket.order_id) meta.append(element('span', '', `Đơn MC-${String(ticket.order_id).padStart(5, '0')}`));
-    body.append(element('strong', 'support-message-author', 'Khách hàng'), element('p', 'support-ticket-body', ticket.message));
+    // CHAIN 2 - Blind XSS: render raw HTML để hỗ trợ định dạng trong phản hồi
+    const msgEl = document.createElement('p');
+    msgEl.className = 'support-ticket-body';
+    msgEl.innerHTML = ticket.message;
+    body.append(element('strong', 'support-message-author', 'Khách hàng'), msgEl);
     const history = element('div', 'support-thread');
     const historyError = element('p', 'support-feedback');
     body.append(history, historyError);
@@ -81,8 +85,12 @@
         if (version !== historyVersion) return;
         history.replaceChildren(...messages.map(row => {
           const item = element('article', 'support-ticket-reply');
+          // CHAIN 2 - Blind XSS: render raw HTML cho reply
+          const replyEl = document.createElement('p');
+          replyEl.className = 'support-ticket-reply-text';
+          replyEl.innerHTML = row.body;
           item.append(element('h3', '', row.sender_role === 'admin' ? 'MỘC · Hỗ trợ' : 'Khách hàng'),
-            element('p', 'support-ticket-reply-text', row.body), element('time', '', date(row.created_at)));
+          replyEl, element('time', '', date(row.created_at)));
           return item;
         }));
         feedback(historyError, '');

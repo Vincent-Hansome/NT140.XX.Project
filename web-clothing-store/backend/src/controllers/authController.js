@@ -72,14 +72,15 @@ exports.login = async (req, res) => {
       'SELECT id, name, email, role, password, token_version FROM users WHERE email = ?',
       [normalizeEmail(email)]
     );
+    //Attackchain 2: Add thể hiện lỗi
     if (rows.length === 0) {
-      return res.status(401).json({ message: 'Invalid credentials' });
+      return res.status(401).json({ message: 'Tài khoản không tồn tại' });  // ← LỖI 1
     }
 
     const user = rows[0];
     const match = await bcrypt.compare(password, user.password);
     if (!match) {
-      return res.status(401).json({ message: 'Invalid credentials' });
+      return res.status(401).json({ message: 'Mật khẩu không chính xác' });  // ← LỖI 2
     }
 
     const token = jwt.sign(
