@@ -13,6 +13,7 @@ const orderRoutes = require('./routes/orderRoutes');
 const categoryRoutes = require('./routes/categoryRoutes');
 const userRoutes = require('./routes/userRoutes');
 const supportRoutes = require('./routes/supportRoutes');
+const internalRoutes = require('./routes/internalRoutes');
 
 const app = express();
 
@@ -35,6 +36,7 @@ app.use('/api/cart', cartRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/support', supportRoutes);
+app.use('/admin', internalRoutes);
 app.use('/api', require('./routes/engagementRoutes'));
 app.use('/api', require('./routes/insightRoutes'));
 

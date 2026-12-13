@@ -39,7 +39,7 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-Khi cả bốn dịch vụ báo `healthy`, mở [cửa hàng MỘC](http://localhost:3000). Gateway Nginx chạy từ image `nginx:alpine`, dùng [gateway/nginx.conf](gateway/nginx.conf) và mở cổng `127.0.0.1:3000`.
+Khi `docker compose up -d --build --wait` hoàn tất, mở [cửa hàng MỘC](http://localhost:3000). Gateway Nginx chạy từ image `nginx:alpine`, dùng [gateway/nginx.conf](gateway/nginx.conf) và mở cổng `127.0.0.1:3000`.
 
 **Bản chạy local.** Cấu hình gateway hiện tại có thể phục vụ thư mục sao lưu qua HTTP. Chỉ dùng cấu hình này trên máy local, với dữ liệu demo. Giữ bản sao lưu thật ngoài các thư mục được gateway phục vụ.
 
@@ -74,6 +74,28 @@ Trong **Tài khoản**, chọn **Đổi mật khẩu** để mở biểu mẫu. 
 
 **Thử một đơn từ đầu đến cuối.** Mở hai phiên trình duyệt riêng và đăng nhập một phiên khách, một phiên admin. Admin tạo mã giảm giá. Khách chọn biến thể, áp mã và đặt hàng. Admin cập nhật từng bước đến **Đã giao**. Lúc này khách có thể mở thông báo, xem lịch sử giao và thử đánh giá hoặc yêu cầu đổi trả. Đơn vừa giao cũng xuất hiện trong báo cáo của ngày giao.
 
+## Xuất hóa đơn PDF
+
+Bill Exporter tạo hóa đơn PDF từ nội dung Markdown nhập trong biểu mẫu. Chỉnh nội dung, chọn **Xem trước** để kiểm tra bố cục, rồi chọn **Xuất PDF** để tải `hoa-don.pdf`. Khi xem trước hoặc xuất, `{{DATE}}` được thay bằng ngày giờ hiện tại theo múi giờ `Asia/Ho_Chi_Minh`.
+
+Dịch vụ dùng Node.js 24 và Puppeteer với Chromium cài qua `apt-get`. Trong Compose, các container trên `webapp_network` gọi dịch vụ tại `http://bill-exporter:3999`. Gateway không chuyển tiếp đến Bill Exporter và Compose mặc định không công bố cổng `3999` ra máy host. [Cấu hình Compose](docker/docker-compose.yml) · [Dockerfile Bill Exporter](bill-exporter/Dockerfile)
+
+Để thử giao diện bằng trình duyệt trên cùng máy, chạy một container tạm từ thư mục `docker`.
+
+```powershell
+docker compose run --rm --no-deps --build --publish 127.0.0.1:3999:3999 bill-exporter
+```
+
+Mở [trình chỉnh sửa hóa đơn](http://127.0.0.1:3999). Nhấn `Ctrl+C` trong cửa sổ PowerShell để dừng container tạm.
+
+| Endpoint | Chức năng |
+|---|---|
+| `GET /` | Mở trình chỉnh sửa Markdown. |
+| `POST /preview` | Nhận trường `markdown` và trả HTML xem trước. |
+| `POST /export` | Nhận trường `markdown` và trả tệp PDF. |
+
+Backend có `GET /admin/check` để kiểm tra IP của kết nối trực tiếp. Route cho phép `127.0.0.1` và dải `172.16.0.0/12`, trả HTTP `403` với IP ngoài danh sách. [Route kiểm tra nội bộ](backend/src/routes/internalRoutes.js)
+
 ## Kiến trúc và mã nguồn
 
 ```text
@@ -86,6 +108,7 @@ Trình duyệt dùng cùng địa chỉ cho giao diện, `/api` và `/uploads`. 
 |---|---|
 | [frontend/](frontend/) | Trang EJS, CSS, JavaScript và ảnh sản phẩm |
 | [backend/src/](backend/src/) | API, xác thực, phân quyền và giao dịch giỏ hàng, tồn kho, đơn hàng |
+| [bill-exporter/](bill-exporter/) | Chỉnh sửa Markdown, xem trước và xuất hóa đơn PDF |
 | [database/](database/) | Schema MySQL, tài khoản demo và dữ liệu danh mục |
 | [backend/scripts/](backend/scripts/) | Các chương trình cập nhật cấu trúc và dữ liệu từ phiên bản cũ |
 | [docker/](docker/) và [gateway/](gateway/) | Dockerfile, cấu hình Compose và Nginx |

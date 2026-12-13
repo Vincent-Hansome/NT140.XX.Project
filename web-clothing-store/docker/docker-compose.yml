@@ -60,6 +60,29 @@ services:
     networks:
       - webapp_network
 
+  bill-exporter:
+    build: ../bill-exporter
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CHROMIUM_NO_SANDBOX: "1"
+      BILL_TIME_ZONE: Asia/Ho_Chi_Minh
+    ports:
+    - "127.0.0.1:3999:3999"
+    expose:
+      - "3999"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - webapp_network
+
   frontend:
     build:
       context: ../
