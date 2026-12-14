@@ -1,3 +1,5 @@
+-- Fresh installs only. Existing volumes require reviewed migrations:
+-- database/migrations/README.md (20261028_categories_name_unique).
 CREATE DATABASE IF NOT EXISTS `web-clothing-store`
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
@@ -12,9 +14,27 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(50) NOT NULL,
     email VARCHAR(100) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
+    token_version INT NOT NULL DEFAULT 0,
     role VARCHAR(20) NOT NULL DEFAULT 'user',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- =========================
+-- SUPPORT TICKETS
+-- =========================
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    subject VARCHAR(150) NOT NULL,
+    message TEXT NOT NULL,
+    status ENUM('open', 'in_progress', 'resolved') NOT NULL DEFAULT 'open',
+    admin_reply TEXT NULL,
+    replied_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_support_user_id (user_id, id),
+    CONSTRAINT fk_support_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =========================
 -- CATEGORIES
@@ -42,8 +62,7 @@ CREATE TABLE IF NOT EXISTS products (
     CONSTRAINT fk_products_category
         FOREIGN KEY (category_id)
         REFERENCES categories(id)
-        ON DELETE SET NULL
-        ON UPDATE CASCADE,
+        ON DELETE SET NULL,
 
     CONSTRAINT chk_products_price
         CHECK (price >= 0),
@@ -67,14 +86,12 @@ CREATE TABLE IF NOT EXISTS cart_items (
     CONSTRAINT fk_cart_user
         FOREIGN KEY (user_id)
         REFERENCES users(id)
-        ON DELETE CASCADE
-        ON UPDATE CASCADE,
+        ON DELETE CASCADE,
 
     CONSTRAINT fk_cart_product
         FOREIGN KEY (product_id)
         REFERENCES products(id)
-        ON DELETE CASCADE
-        ON UPDATE CASCADE,
+        ON DELETE CASCADE,
 
     CONSTRAINT chk_cart_quantity
         CHECK (quantity > 0)
@@ -87,14 +104,16 @@ CREATE TABLE IF NOT EXISTS orders (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
     total DECIMAL(10,2) NOT NULL,
-    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    status ENUM('pending','paid','shipped','cancelled')
+    NOT NULL DEFAULT 'pending',
+    checkout_key CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_orders_checkout UNIQUE (user_id, checkout_key),
 
     CONSTRAINT fk_orders_user
         FOREIGN KEY (user_id)
-        REFERENCES users(id)
-        ON DELETE CASCADE
-        ON UPDATE CASCADE,
+        REFERENCES users(id),
 
     CONSTRAINT chk_orders_total
         CHECK (total >= 0)
@@ -112,15 +131,11 @@ CREATE TABLE IF NOT EXISTS order_items (
 
     CONSTRAINT fk_order_items_order
         FOREIGN KEY (order_id)
-        REFERENCES orders(id)
-        ON DELETE CASCADE
-        ON UPDATE CASCADE,
+        REFERENCES orders(id),
 
     CONSTRAINT fk_order_items_product
         FOREIGN KEY (product_id)
-        REFERENCES products(id)
-        ON DELETE RESTRICT
-        ON UPDATE CASCADE,
+        REFERENCES products(id),
 
     CONSTRAINT chk_order_items_quantity
         CHECK (quantity > 0),

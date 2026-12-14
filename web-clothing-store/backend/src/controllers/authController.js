@@ -1,3 +1,4 @@
+const { sendDatabaseError } = require('../utils/databaseAvailability');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
@@ -10,6 +11,7 @@ const {
   validateName,
   validateNewPassword
 } = require('../utils/authValidation');
+const { logControllerError } = require('../utils/controllerLogger');
 
 exports.register = async (req, res) => {
   if (!isObjectBody(req.body)) {
@@ -35,7 +37,7 @@ exports.register = async (req, res) => {
       return res.status(409).json({ message: 'Email already registered' });
     }
 
-    const hashed = await bcrypt.hash(password, 10);
+    const hashed = await bcrypt.hash(password, 5);
     await db.query(
       'INSERT INTO users (name, email, password) VALUES (?, ?, ?)',
       [normalizedName, normalizedEmail, hashed]
@@ -48,7 +50,8 @@ exports.register = async (req, res) => {
       });
     }
 
-    return res.status(500).json({ message: 'Server error' });
+    logControllerError('authController', 'register', err);
+    return sendDatabaseError(res, err);
   }
 };
 
@@ -66,21 +69,22 @@ exports.login = async (req, res) => {
 
   try {
     const [rows] = await db.query(
-      'SELECT id, name, email, role, password FROM users WHERE email = ?',
+      'SELECT id, name, email, role, password, token_version FROM users WHERE email = ?',
       [normalizeEmail(email)]
     );
+    //Attackchain 2: Add thể hiện lỗi
     if (rows.length === 0) {
-      return res.status(401).json({ message: 'Invalid credentials' });
+      return res.status(401).json({ message: 'Tài khoản không tồn tại' });  // ← LỖI 1
     }
 
     const user = rows[0];
     const match = await bcrypt.compare(password, user.password);
     if (!match) {
-      return res.status(401).json({ message: 'Invalid credentials' });
+      return res.status(401).json({ message: 'Mật khẩu không chính xác' });  // ← LỖI 2
     }
 
     const token = jwt.sign(
-      { id: user.id },
+      { id: user.id, tokenVersion: user.token_version },
       process.env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: JWT_TTL_SECONDS }
     );
@@ -88,6 +92,7 @@ exports.login = async (req, res) => {
     res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions());
     return res.json({ message: 'Logged in', user: { id: user.id, name: user.name, role: user.role } });
   } catch (err) {
-    return res.status(500).json({ message: 'Server error' });
+    logControllerError('authController', 'login', err);
+    return sendDatabaseError(res, err);
   }
 };

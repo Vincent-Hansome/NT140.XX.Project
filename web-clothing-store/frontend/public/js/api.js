@@ -1,10 +1,19 @@
 (() => {
-  const base = (window.MOC_API || '/api').replace(/\/$/, '');
+  const configuredApiUrl = document.querySelector('meta[name="moc-api"]')?.content || '/api';
+  window.MOC_API = configuredApiUrl;
+  const base = configuredApiUrl.replace(/\/$/, '');
   const host = base.replace(/\/api$/, '');
   const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
   let csrfToken = null;
   let csrfTokenExpiresAt = 0;
   let csrfTokenRequest = null;
+
+  function responseError(res, data, fallback) {
+    const error = new Error(res.status >= 500 ? 'Máy chủ gặp lỗi. Vui lòng thử lại sau.' : data.message || fallback);
+    error.status = res.status;
+    error.data = data;
+    return error;
+  }
 
   async function getCsrfToken() {
     if (csrfToken && Date.now() < csrfTokenExpiresAt - 30000) return csrfToken;
@@ -17,7 +26,7 @@
         .then(async (res) => {
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.csrfToken || !data.expiresAt) {
-            throw new Error(data.message || 'Không thể xác thực yêu cầu. Vui lòng thử lại.');
+            throw responseError(res, data, 'Không thể xác thực yêu cầu. Vui lòng thử lại.');
           }
           csrfToken = data.csrfToken;
           csrfTokenExpiresAt = data.expiresAt;
@@ -30,7 +39,11 @@
   }
 
   window.MocApi = {
-    image(value) { if (!value) return ''; return /^https?:\/\//i.test(value) ? value : `${host}${value.startsWith('/') ? '' : '/'}${value}`; },
+    image(value) {
+      if (!value) return '';
+      if (value.startsWith('/images/catalog/') || /^https?:\/\//i.test(value)) return value;
+      return `${host}${value.startsWith('/') ? '' : '/'}${value}`;
+    },
     async request(path, options = {}) {
       const method = (options.method || 'GET').toUpperCase();
       const headers = {
@@ -49,10 +62,10 @@
         headers
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || 'Có lỗi xảy ra. Vui lòng thử lại.');
+      if (!res.ok) throw responseError(res, data, 'Có lỗi xảy ra. Vui lòng thử lại.');
       return data;
     },
-    money(value) { return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(Number(value) || 0); },
+    money(value) { return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(value) || 0); },
     escape(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   };
 })();
