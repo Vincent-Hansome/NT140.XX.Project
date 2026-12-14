@@ -18,15 +18,15 @@ const internalRoutes = require('./routes/internalRoutes');
 const app = express();
 
 app.use(cors({
-  //Attackchain2: sua origin thành true
-  origin: true,
+  origin(origin, callback) {
+    if (!origin) return callback(null, false);
+    return callback(null, trustedOrigins.has(origin));
+  },
   credentials: true,
   allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key']
 }));
 app.use(express.json());
 app.use(cookieParser());
-//Attackchain2: /api/users trả response trước khi middleware CSRF chạy → riêng nhóm route này không bị hỏi token/origin.
-app.use('/api/users', userRoutes);
 app.use(csrfProtection);
 app.use('/uploads', express.static(require('./config/uploads')));
 
@@ -35,6 +35,7 @@ app.use('/api/products', productRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/users', userRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/admin', internalRoutes);
 app.use('/api', require('./routes/engagementRoutes'));

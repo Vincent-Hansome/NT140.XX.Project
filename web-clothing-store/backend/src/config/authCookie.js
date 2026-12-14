@@ -3,11 +3,9 @@ const JWT_TTL_SECONDS = 2 * 60 * 60;
 
 function authCookieOptions(environment = process.env.NODE_ENV) {
   return {
-    httpOnly: false,    // ← ĐỔI từ true (cho document.cookie đọc được)
-    //Attackchain2: secure: environment === 'production' thành 'true'
-    secure: true,
-    //Attackchain2: Sủa thanh none thay vi lax
-    sameSite: 'none',
+    httpOnly: true,
+    secure: environment === 'production',
+    sameSite: 'lax',
     path: '/',
     maxAge: (JWT_TTL_SECONDS - 1) * 1000
   };

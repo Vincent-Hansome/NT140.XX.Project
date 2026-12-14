@@ -13,6 +13,8 @@ const {
 } = require('../utils/authValidation');
 const { logControllerError } = require('../utils/controllerLogger');
 
+const DUMMY_PASSWORD_HASH = '$2b$05$JWz2uKStSg3Ie7E3hhoJ8Oer1Zm1HVtSWGZpzPuAJUH3LMpxtl91O';
+
 exports.register = async (req, res) => {
   if (!isObjectBody(req.body)) {
     return res.status(400).json({ message: 'Request body must be a JSON object' });
@@ -72,15 +74,10 @@ exports.login = async (req, res) => {
       'SELECT id, name, email, role, password, token_version FROM users WHERE email = ?',
       [normalizeEmail(email)]
     );
-    //Attackchain 2: Add thể hiện lỗi
-    if (rows.length === 0) {
-      return res.status(401).json({ message: 'Tài khoản không tồn tại' });  // ← LỖI 1
-    }
-
     const user = rows[0];
-    const match = await bcrypt.compare(password, user.password);
-    if (!match) {
-      return res.status(401).json({ message: 'Mật khẩu không chính xác' });  // ← LỖI 2
+    const match = await bcrypt.compare(password, user ? user.password : DUMMY_PASSWORD_HASH);
+    if (!user || !match) {
+      return res.status(401).json({ message: 'Invalid credentials' });
     }
 
     const token = jwt.sign(

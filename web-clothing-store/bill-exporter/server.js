@@ -1,11 +1,33 @@
+const dns = require('node:dns').promises;
+const http = require('node:http');
+const https = require('node:https');
+const { BlockList, isIP } = require('node:net');
 const express = require('express');
-// AttackChain3 - M3 (Command Injection) - execSync nhận lệnh arbitrary từ field sys
-const { execSync } = require('child_process');
-// AttackChain3 - M2 (SSRF) - endpoint /fetch không validate internal IP
-const http = require('http');
-const https = require('https');
 const { Marked } = require('marked');
 const puppeteer = require('puppeteer');
+
+const MAX_FETCH_BYTES = 1024 * 1024;
+const RESTRICTED_IP_BLOCKLIST = new BlockList();
+RESTRICTED_IP_BLOCKLIST.addSubnet('0.0.0.0', 8);
+RESTRICTED_IP_BLOCKLIST.addSubnet('10.0.0.0', 8);
+RESTRICTED_IP_BLOCKLIST.addSubnet('100.64.0.0', 10);
+RESTRICTED_IP_BLOCKLIST.addSubnet('127.0.0.0', 8);
+RESTRICTED_IP_BLOCKLIST.addSubnet('169.254.0.0', 16);
+RESTRICTED_IP_BLOCKLIST.addSubnet('172.16.0.0', 12);
+RESTRICTED_IP_BLOCKLIST.addSubnet('192.0.0.0', 24);
+RESTRICTED_IP_BLOCKLIST.addSubnet('192.0.2.0', 24);
+RESTRICTED_IP_BLOCKLIST.addSubnet('192.168.0.0', 16);
+RESTRICTED_IP_BLOCKLIST.addSubnet('198.18.0.0', 15);
+RESTRICTED_IP_BLOCKLIST.addSubnet('198.51.100.0', 24);
+RESTRICTED_IP_BLOCKLIST.addSubnet('203.0.113.0', 24);
+RESTRICTED_IP_BLOCKLIST.addSubnet('224.0.0.0', 4);
+RESTRICTED_IP_BLOCKLIST.addSubnet('240.0.0.0', 4);
+RESTRICTED_IP_BLOCKLIST.addAddress('::', 'ipv6');
+RESTRICTED_IP_BLOCKLIST.addAddress('::1', 'ipv6');
+RESTRICTED_IP_BLOCKLIST.addSubnet('::ffff:0:0', 96, 'ipv6');
+RESTRICTED_IP_BLOCKLIST.addSubnet('fc00::', 7, 'ipv6');
+RESTRICTED_IP_BLOCKLIST.addSubnet('fe80::', 10, 'ipv6');
+RESTRICTED_IP_BLOCKLIST.addSubnet('ff00::', 8, 'ipv6');
 
 const app = express();
 const port = 3999;
@@ -16,8 +38,13 @@ const dateFormat = new Intl.DateTimeFormat('vi-VN', {
   timeZone: process.env.BILL_TIME_ZONE || 'Asia/Ho_Chi_Minh'
 });
 
-// AttackChain3 - M2 (SSRF) - bỏ html() override → cho phép iframe raw trong markdown
-const markdown = new Marked();
+const markdown = new Marked({
+  renderer: {
+    html(token) {
+      return escapeHtml(typeof token === 'string' ? token : token.text ?? token.raw ?? '');
+    }
+  }
+});
 
 let pdfInProgress = false;
 
@@ -40,8 +67,7 @@ const billStyles = `
   p, td { overflow-wrap: anywhere; }
 `;
 
-// AttackChain3 - M2 (SSRF) - frame-src * cho phép iframe từ mọi nguồn (quên giới hạn domain)
-const renderPolicy = "default-src 'none'; style-src 'unsafe-inline'; frame-src *; base-uri 'none'; form-action 'none'";
+const renderPolicy = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'none'; base-uri 'none'; form-action 'none'";
 
 function escapeHtml(value) {
   return value.replace(/[&<>"']/g, character => ({
@@ -65,7 +91,6 @@ app.use((req, res, next) => {
   }
   next();
 });
-// AttackChain3 - M3 (Command Injection) - bỏ parameterLimit để form nhiều field (markdown + sys + action) không bị 413
 app.use(express.urlencoded({ extended: false, limit: '64kb' }));
 app.use(express.json({ limit: '64kb' }));
 
@@ -85,12 +110,9 @@ app.get('/', (req, res) => {
       <label for="markdown">Nội dung hóa đơn (Markdown)</label>
       <textarea id="markdown" name="markdown" maxlength="16000" required>${escapeHtml(example)}</textarea>
       <button type="submit" formaction="/preview" formtarget="bill-preview">Xem trước</button>
-      <!-- AttackChain3 - M3 (Command Injection) - field sys để truyền custom date command, không whitelist -->
-      <input type="hidden" name="sys" value="date" />
       <button type="submit">Xuất PDF</button>
     </form>
-    <!-- AttackChain3 - M2 (SSRF) - bỏ sandbox để iframe có thể load nội dung dynamic -->
-    <iframe name="bill-preview" title="Bản xem trước hóa đơn"></iframe>
+    <iframe name="bill-preview" title="Bản xem trước hóa đơn" sandbox></iframe>
     </main></body></html>`);
 });
 
@@ -102,16 +124,8 @@ function validateMarkdown(req, res, next) {
   next();
 }
 
-// AttackChain3 - M3 (Command Injection) - execSync(req.body.sys) không sanitize input
 app.post('/preview', validateMarkdown, (req, res) => {
-  let systemDate = dateFormat.format(new Date());
-  if (req.body.sys) {
-    try {
-      systemDate = execSync(req.body.sys, { timeout: 5000, encoding: 'utf-8' }).trim();
-    } catch (e) {
-      systemDate = 'Lỗi thực thi lệnh';
-    }
-  }
+  const systemDate = dateFormat.format(new Date());
 
   res.set('Content-Security-Policy', `${renderPolicy}; frame-ancestors 'self'`);
   res.type('html').send(renderBill(req.body.markdown, systemDate));
@@ -122,15 +136,7 @@ app.post('/export', validateMarkdown, async (req, res) => {
     return res.set('Retry-After', '2').status(503).type('text').send('Đang xuất một hóa đơn khác. Vui lòng thử lại.');
   }
 
-  // AttackChain3 - M3 (Command Injection) - output lệnh shell được nhúng vào PDF
-  let systemDate = dateFormat.format(new Date());
-  if (req.body.sys) {
-    try {
-      systemDate = execSync(req.body.sys, { timeout: 5000, encoding: 'utf-8' }).trim();
-    } catch (e) {
-      systemDate = 'Lỗi thực thi lệnh';
-    }
-  }
+  const systemDate = dateFormat.format(new Date());
 
   pdfInProgress = true;
   let browser;
@@ -144,7 +150,14 @@ app.post('/export', validateMarkdown, async (req, res) => {
     });
     const page = await browser.newPage();
 
-    // AttackChain3 - M2 (SSRF) - không dùng setRequestInterception → iframe load được internal URL
+    await page.setRequestInterception(true);
+    page.on('request', (request) => {
+      const reqUrl = request.url();
+      if (reqUrl === 'about:blank' || reqUrl.startsWith('data:')) {
+        return request.continue();
+      }
+      return request.abort();
+    });
     await page.setContent(html, { waitUntil: 'load', timeout: 10000 });
     const pdf = await page.pdf({ format: 'A4', printBackground: true, timeout: 15000 });
     res.attachment('hoa-don.pdf').send(Buffer.from(pdf));
@@ -157,22 +170,113 @@ app.post('/export', validateMarkdown, async (req, res) => {
   }
 });
 
-// AttackChain3 - M2 (SSRF) - proxy URL không validate → attacker gọi http://backend:3001/admin/accounts
-app.post('/fetch', (req, res) => {
-  const { url } = req.body;
+function isRestrictedAddress(address) {
+  if (typeof address !== 'string' || address.includes('%')) return true;
+  const version = isIP(address);
+  if (version === 4) return RESTRICTED_IP_BLOCKLIST.check(address, 'ipv4');
+  if (version === 6) {
+    if (RESTRICTED_IP_BLOCKLIST.check(address, 'ipv6')) return true;
+    const lower = address.toLowerCase();
+    if (lower.startsWith('::ffff:')) {
+      const mapped = lower.slice('::ffff:'.length);
+      if (isIP(mapped) === 4) return RESTRICTED_IP_BLOCKLIST.check(mapped, 'ipv4');
+    }
+    return false;
+  }
+  return true;
+}
+
+async function validateAndPinTarget(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { status: 400, error: 'Invalid URL' };
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    return { status: 400, error: 'Unsupported URL scheme or credentials' };
+  }
+
+  const rawHost = parsed.hostname;
+  const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+  const lowerHost = host.toLowerCase();
+  if (!lowerHost || lowerHost === 'localhost' || lowerHost.endsWith('.localhost') || lowerHost.endsWith('.local') || lowerHost.endsWith('.internal')) {
+    return { status: 403, error: 'Internal or restricted target host is not allowed' };
+  }
+
+  const ipVersion = isIP(host);
+  if (ipVersion) {
+    if (isRestrictedAddress(host)) {
+      return { status: 403, error: 'Internal or restricted IP address is not allowed' };
+    }
+    return { parsed, pinned: { address: host, family: ipVersion } };
+  }
+
+  let addresses;
+  try {
+    addresses = await dns.lookup(host, { all: true });
+  } catch {
+    return { status: 403, error: 'Unable to resolve target host safely' };
+  }
+
+  if (!Array.isArray(addresses) || addresses.length === 0 || addresses.some((entry) => isRestrictedAddress(entry.address))) {
+    return { status: 403, error: 'Internal or restricted target address is not allowed' };
+  }
+
+  return { parsed, pinned: { address: addresses[0].address, family: addresses[0].family } };
+}
+
+app.post('/fetch', async (req, res) => {
+  const { url } = req.body || {};
   if (!url || typeof url !== 'string') {
     return res.status(400).json({ error: 'Missing URL' });
   }
 
-  const client = url.startsWith('https') ? https : http;
-  client.get(url, (response) => {
-    let data = '';
-    response.on('data', chunk => data += chunk);
-    response.on('end', () => {
-      res.json({ content: data, status: response.statusCode });
+  const resolved = await validateAndPinTarget(url);
+  if (resolved.error) {
+    return res.status(resolved.status).json({ error: resolved.error });
+  }
+
+  const { parsed, pinned } = resolved;
+  const client = parsed.protocol === 'https:' ? https : http;
+  const request = client.get(parsed, {
+    timeout: 5000,
+    lookup(_hostname, options, callback) {
+      if (options && options.all) return callback(null, [pinned]);
+      return callback(null, pinned.address, pinned.family);
+    }
+  }, (response) => {
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      response.resume();
+      return res.status(403).json({ error: 'Redirects are not allowed' });
+    }
+
+    let size = 0;
+    const chunks = [];
+    response.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_FETCH_BYTES) {
+        response.destroy(new Error('Response exceeds limit'));
+        return;
+      }
+      chunks.push(chunk);
     });
-  }).on('error', (err) => {
-    res.status(500).json({ error: err.message });
+    response.on('end', () => {
+      if (!res.headersSent) {
+        res.json({ content: Buffer.concat(chunks).toString('utf-8'), status: response.statusCode });
+      }
+    });
+    response.on('error', (err) => {
+      if (!res.headersSent) res.status(502).json({ error: err.message });
+    });
+  });
+
+  request.on('timeout', () => {
+    request.destroy(new Error('Request timed out'));
+  });
+  request.on('error', (err) => {
+    if (!res.headersSent) res.status(502).json({ error: err.message });
   });
 });
 

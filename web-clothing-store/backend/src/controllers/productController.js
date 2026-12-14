@@ -255,20 +255,19 @@ exports.remove = async (req, res) => {
     return sendDatabaseError(res, error);
   }
 };
-// ============================================================
-// CHAIN 1 - Authenticated SQL Injection (Intentional Vulnerability)
-// Tìm kiếm sản phẩm theo tên. LỖI: nối chuỗi SQL thay vì dùng ?
-// ============================================================
 exports.search = async (req, res) => {
   try {
-    const searchTerm = req.query.q || '';
+    const rawQuery = req.query.q;
+    if (rawQuery !== undefined && typeof rawQuery !== 'string') {
+      return res.status(400).json({ message: 'Invalid search query' });
+    }
 
-    // ❌ LỖI CỐ Ý: string concatenation -> SQL Injection
+    const searchTerm = rawQuery || '';
     const query =
-      "SELECT id, name, price, stock, category_id FROM products " +
-      "WHERE name LIKE '%" + searchTerm + "%' ORDER BY id";
+      'SELECT id, name, price, stock, category_id FROM products ' +
+      'WHERE name LIKE ? ORDER BY id';
 
-    const [rows] = await db.query(query);
+    const [rows] = await db.query(query, [`%${searchTerm}%`]);
     return res.json(rows);
   } catch (error) {
     logControllerError('productController', 'search', error);

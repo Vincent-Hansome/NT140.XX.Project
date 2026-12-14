@@ -1,3 +1,4 @@
+const { timingSafeEqual } = require('node:crypto');
 const { BlockList, isIP } = require('node:net');
 const express = require('express');
 const db = require('../config/db');
@@ -19,11 +20,25 @@ function requireInternal(req, res, next) {
   next();
 }
 
-// AttackChain3 - M2 (SSRF) - trả cả password hash trong endpoint internal (quên least privilege)
-router.get('/accounts', requireInternal, async (req, res) => {
+function requireInternalServiceToken(req, res, next) {
+  const expectedToken = process.env.INTERNAL_SERVICE_TOKEN;
+  const providedToken = req.get('X-Internal-Token');
+  if (
+    typeof expectedToken !== 'string' ||
+    expectedToken.length === 0 ||
+    typeof providedToken !== 'string' ||
+    providedToken.length !== expectedToken.length ||
+    !timingSafeEqual(Buffer.from(providedToken), Buffer.from(expectedToken))
+  ) {
+    return res.status(403).json({ status: 'forbidden' });
+  }
+  next();
+}
+
+router.get('/accounts', requireInternal, requireInternalServiceToken, async (req, res) => {
   try {
     const [rows] = await db.query(
-      'SELECT id, name, email, password, role, created_at FROM users ORDER BY id'
+      'SELECT id, name, email, role, created_at FROM users ORDER BY id'
     );
     res.json({ total: rows.length, accounts: rows });
   } catch (error) {
