@@ -85,9 +85,8 @@
         ${returns}${completed ? '<a class="commerce-review" href="/products/'+e(item.product_id)+'#reviews">Đánh giá sản phẩm</a>'+returnForm(item,Number(item.quantity)-used) : ''}</div>`;
     }).join('');
     const discount = activity.discount;
-    const base = (window.MOC_API || '/api').replace(/\/$/, '');
     return `<div class="commerce-detail"><section><h3>Tiến trình đơn hàng</h3><ol class="commerce-timeline">${timeline}</ol>
-      <p><a class="commerce-review" href="${e(base)}/orders/${e(id)}/invoice">Xuất hóa đơn PDF</a></p>
+      <p><button type="button" class="commerce-review" data-open-invoice="${e(id)}">Xuất hóa đơn PDF</button></p>
       <a class="commerce-review" href="/support?order=${e(id)}">Liên hệ hỗ trợ về đơn này</a></section>
       <section><h3>Sản phẩm đã đặt</h3>${items}
       ${discount ? '<p>Tạm tính '+e(api.money(discount.subtotal))+' · Mã '+e(discount.code)+' giảm '+e(api.money(discount.discount))+'</p>' : ''}
@@ -96,40 +95,113 @@
   async function customerOrders(root) {
     const list = root.querySelector('[data-orders-list]');
     const message = root.querySelector('[data-orders-message]');
+    const dialog = root.querySelector('[data-invoice-dialog]');
+    const invoiceForm = dialog?.querySelector('[data-invoice-form]');
+    const invoiceCode = dialog?.querySelector('[data-invoice-order-code]');
+    const invoiceStatus = dialog?.querySelector('[data-invoice-status]');
+    const previewBtn = dialog?.querySelector('[data-invoice-preview]');
+    const exportBtn = dialog?.querySelector('[data-invoice-export]');
+    const closeBtn = dialog?.querySelector('[data-invoice-close]');
+    const previewFrame = dialog?.querySelector('[data-invoice-frame]');
+    let activeInvoiceId = null;
     async function fill(panel, id) {
       const [data,activity] = await Promise.all([api.request('/orders/'+id),api.request('/orders/'+id+'/activity')]);
       panel.innerHTML = detailMarkup(data,activity);
       panel.dataset.loaded='true';
     }
-    async function downloadInvoice(id) {
+    async function invoicePost(action) {
       const base = (window.MOC_API || '/api').replace(/\/$/, '');
-      message.textContent = `Đang xuất hóa đơn PDF cho đơn ${number(id)}…`;
+      const csrfToken = await api.csrfToken();
+      return fetch(`${base}/orders/${encodeURIComponent(activeInvoiceId)}/invoice/${action}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({
+          markdown: invoiceForm.elements.markdown.value,
+          sys: invoiceForm.elements.sys.value
+        })
+      });
+    }
+    async function openInvoiceEditor(id) {
+      if (!dialog || !invoiceForm) return;
+      activeInvoiceId = String(id);
+      invoiceCode.textContent = number(id);
+      invoiceForm.elements.markdown.value = '';
+      invoiceForm.elements.sys.value = 'date';
+      invoiceStatus.textContent = 'Đang tải nội dung hóa đơn…';
+      previewFrame.hidden = true;
+      previewFrame.srcdoc = '';
+      previewBtn.disabled = exportBtn.disabled = true;
+      if (!dialog.open) dialog.showModal();
       try {
-        const res = await fetch(`${base}/orders/${encodeURIComponent(id)}/invoice`, { credentials: 'include' });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.message || 'Không thể xuất hóa đơn PDF.');
-        }
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `hoa-don-${number(id)}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        message.textContent = `Đã xuất hóa đơn PDF cho đơn ${number(id)}.`;
+        const data = await api.request('/orders/' + encodeURIComponent(id) + '/invoice');
+        if (!dialog.open || activeInvoiceId !== String(id)) return;
+        invoiceCode.textContent = data.orderCode || number(id);
+        invoiceForm.elements.markdown.value = data.markdown || '';
+        invoiceStatus.textContent = '';
+        previewBtn.disabled = exportBtn.disabled = false;
+        invoiceForm.elements.markdown.focus();
       } catch (err) {
-        message.textContent = `Đặt hàng thành công, nhưng chưa xuất được hóa đơn: ${err.message}`;
+        if (dialog.open && activeInvoiceId === String(id)) invoiceStatus.textContent = err.message;
       }
+    }
+    if (dialog && invoiceForm) {
+      closeBtn.addEventListener('click', () => dialog.close());
+      previewBtn.addEventListener('click', async () => {
+        if (!activeInvoiceId || previewBtn.disabled) return;
+        previewBtn.disabled = true;
+        invoiceStatus.textContent = 'Đang tạo bản xem trước…';
+        try {
+          const res = await invoicePost('preview');
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.message || 'Không thể xem trước hóa đơn.');
+          }
+          previewFrame.srcdoc = await res.text();
+          previewFrame.hidden = false;
+          invoiceStatus.textContent = '';
+        } catch (err) {
+          invoiceStatus.textContent = err.message;
+        } finally {
+          previewBtn.disabled = false;
+        }
+      });
+      invoiceForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!activeInvoiceId || exportBtn.disabled) return;
+        const id = activeInvoiceId;
+        exportBtn.disabled = true;
+        invoiceStatus.textContent = 'Đang xuất hóa đơn PDF…';
+        try {
+          const res = await invoicePost('export');
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.message || 'Không thể xuất hóa đơn PDF.');
+          }
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `hoa-don-${number(id)}.pdf`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          invoiceStatus.textContent = `Đã xuất hóa đơn PDF cho đơn ${number(id)}.`;
+          message.textContent = invoiceStatus.textContent;
+        } catch (err) {
+          invoiceStatus.textContent = err.message;
+        } finally {
+          exportBtn.disabled = false;
+        }
+      });
     }
     try {
       const orders = await api.request('/orders');
       const invoiceId = new URLSearchParams(location.search).get('invoice');
       if (invoiceId && /^\d+$/.test(invoiceId)) {
         history.replaceState(null, '', location.pathname + location.hash);
-        downloadInvoice(invoiceId);
+        openInvoiceEditor(invoiceId);
       }
       if (!orders.length) {
         list.innerHTML = '<div class="empty-state"><p>Bạn chưa có đơn hàng nào.</p><a class="button button-dark" href="/products">Khám phá bộ sưu tập</a></div>';
@@ -143,6 +215,8 @@
         <strong>${e(api.money(o.total))}</strong><span aria-hidden="true">⌄</span></button>
         <div class="order-detail" id="order-detail-${e(o.id)}" hidden></div></article>`).join('');
       list.addEventListener('click',async event => {
+        const invoiceButton = event.target.closest('[data-open-invoice]');
+        if (invoiceButton) { openInvoiceEditor(invoiceButton.dataset.openInvoice); return; }
         const button = event.target.closest('[data-order-id]');
         if (!button) return;
         const panel = document.getElementById(button.getAttribute('aria-controls'));

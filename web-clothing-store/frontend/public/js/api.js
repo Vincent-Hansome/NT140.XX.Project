@@ -39,6 +39,7 @@
   }
 
   window.MocApi = {
+    csrfToken: getCsrfToken,
     image(value) {
       if (!value) return '';
       if (value.startsWith('/images/catalog/') || /^https?:\/\//i.test(value)) return value;

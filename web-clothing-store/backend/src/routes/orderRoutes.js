@@ -25,7 +25,9 @@ router.patch('/admin/returns/:id', requireAuth, requireAdmin, validateIdParam, c
 router.patch('/admin/:id/status', requireAuth, requireAdmin, validateIdParam, commerce.advance);
 router.post('/coupon-preview', requireAuth, commerce.preview);
 router.get('/:id/activity', requireAuth, validateIdParam, commerce.activity);
-router.get('/:id/invoice', requireAuth, validateIdParam, orderController.exportInvoice);
+router.get('/:id/invoice', requireAuth, validateIdParam, orderController.getInvoiceTemplate);
+router.post('/:id/invoice/preview', requireAuth, validateIdParam, orderController.previewInvoice);
+router.post('/:id/invoice/export', requireAuth, validateIdParam, orderController.exportInvoice);
 router.post('/:id/returns', requireAuth, validateIdParam, commerce.requestReturn);
 
 // Khách hàng: tạo và xem đơn của chính mình

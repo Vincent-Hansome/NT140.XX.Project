@@ -3,4 +3,21 @@
   <h1>Đơn hàng của tôi</h1>
   <p class="form-message" data-orders-message role="status"></p>
   <div class="orders-list" data-orders-list><p class="loading" role="status">Đang tải đơn hàng…</p></div>
+  <dialog class="invoice-dialog" data-invoice-dialog aria-labelledby="invoice-dialog-title">
+    <form class="invoice-form" data-invoice-form>
+      <div class="invoice-dialog-head">
+        <h2 id="invoice-dialog-title">Xuất hóa đơn <span data-invoice-order-code></span></h2>
+        <button type="button" class="member-logout" data-invoice-close aria-label="Đóng">Đóng</button>
+      </div>
+      <label for="invoice-markdown">Nội dung hóa đơn (Markdown)</label>
+      <textarea id="invoice-markdown" name="markdown" rows="12" maxlength="16000" required></textarea>
+      <input type="hidden" name="sys" value="date">
+      <p class="form-message" data-invoice-status role="status"></p>
+      <div class="member-form-actions">
+        <button type="button" class="button button-outline" data-invoice-preview>Xem trước</button>
+        <button type="submit" class="button button-dark" data-invoice-export>Xuất PDF</button>
+      </div>
+      <iframe class="invoice-preview" name="invoice-preview" data-invoice-frame title="Bản xem trước hóa đơn" hidden></iframe>
+    </form>
+  </dialog>
 </section>

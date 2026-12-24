@@ -120,66 +120,114 @@ function formatVnd(value) {
   }).format(Number(value) || 0);
 }
 
-exports.exportInvoice = async (req, res) => {
+async function buildOrderInvoice(orderId, userId) {
+  const [orders] = await db.query(
+    `SELECT o.*, u.name AS customer_name, u.email AS customer_email
+     FROM orders o
+     JOIN users u ON u.id = o.user_id
+     WHERE o.id = ? AND o.user_id = ?`,
+    [orderId, userId]
+  );
+  if (orders.length === 0) return null;
+
+  const order = orders[0];
+  const [items] = await db.query(
+    `SELECT oi.*, p.name
+     FROM order_items oi
+     JOIN products p ON oi.product_id = p.id
+     WHERE oi.order_id = ?`,
+    [order.id]
+  );
+  const [discounts] = await db.query(
+    `SELECT c.code, d.subtotal, d.discount
+     FROM order_discounts d
+     JOIN coupons c ON c.id = d.coupon_id
+     WHERE d.order_id = ?`,
+    [order.id]
+  );
+
+  const orderCode = 'MC-' + String(order.id).padStart(5, '0');
+  const lines = [
+    '# Hóa đơn bán hàng',
+    '',
+    `Mã đơn hàng: ${orderCode}`,
+    'Ngày lập: {{DATE}}',
+    `Khách hàng: ${order.customer_name} (${order.customer_email})`,
+    '',
+    '| Mặt hàng | Số lượng | Đơn giá | Thành tiền |',
+    '| --- | ---: | ---: | ---: |',
+    ...items.map(item => {
+      const variant = [item.variant_color, item.variant_size].filter(Boolean).join(' · ');
+      const name = variant ? `${item.name} (${variant})` : item.name;
+      return `| ${name} | ${item.quantity} | ${formatVnd(item.price)} | ${formatVnd(Number(item.price) * Number(item.quantity))} |`;
+    }),
+    ''
+  ];
+  if (discounts[0]) {
+    lines.push(`Tạm tính: ${formatVnd(discounts[0].subtotal)}`);
+    lines.push(`Giảm giá (${discounts[0].code}): −${formatVnd(discounts[0].discount)}`);
+    lines.push('');
+  }
+  lines.push(`**Tổng cộng: ${formatVnd(order.total)}**`);
+  return { orderCode, markdown: lines.join('\n') };
+}
+
+async function callBillExporter(endpoint, body) {
+  const billExporterUrl = (process.env.BILL_EXPORTER_URL || 'http://bill-exporter:3999').replace(/\/$/, '');
+  const payload = { markdown: body?.markdown };
+  if (body?.sys !== undefined) payload.sys = body.sys;
+  return fetch(`${billExporterUrl}/${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000)
+  });
+}
+
+exports.getInvoiceTemplate = async (req, res) => {
   try {
-    const [orders] = await db.query(
-      `SELECT o.*, u.name AS customer_name, u.email AS customer_email
-       FROM orders o
-       JOIN users u ON u.id = o.user_id
-       WHERE o.id = ? AND o.user_id = ?`,
-      [req.params.id, req.user.id]
-    );
+    const invoice = await buildOrderInvoice(req.params.id, req.user.id);
+    if (!invoice) return res.status(404).json({ message: 'Order not found' });
+    return res.json(invoice);
+  } catch (err) {
+    logControllerError('orderController', 'getInvoiceTemplate', err);
+    return sendDatabaseError(res, err);
+  }
+};
+
+exports.previewInvoice = async (req, res) => {
+  try {
+    const [orders] = await db.query('SELECT id FROM orders WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
     if (orders.length === 0) return res.status(404).json({ message: 'Order not found' });
 
-    const order = orders[0];
-    const [items] = await db.query(
-      `SELECT oi.*, p.name
-       FROM order_items oi
-       JOIN products p ON oi.product_id = p.id
-       WHERE oi.order_id = ?`,
-      [order.id]
-    );
-    const [discounts] = await db.query(
-      `SELECT c.code, d.subtotal, d.discount
-       FROM order_discounts d
-       JOIN coupons c ON c.id = d.coupon_id
-       WHERE d.order_id = ?`,
-      [order.id]
-    );
-
-    const orderCode = 'MC-' + String(order.id).padStart(5, '0');
-    const lines = [
-      '# Hóa đơn bán hàng',
-      '',
-      `Mã đơn hàng: ${orderCode}`,
-      'Ngày lập: {{DATE}}',
-      `Khách hàng: ${order.customer_name} (${order.customer_email})`,
-      '',
-      '| Mặt hàng | Số lượng | Đơn giá | Thành tiền |',
-      '| --- | ---: | ---: | ---: |',
-      ...items.map(item => {
-        const variant = [item.variant_color, item.variant_size].filter(Boolean).join(' · ');
-        const name = variant ? `${item.name} (${variant})` : item.name;
-        return `| ${name} | ${item.quantity} | ${formatVnd(item.price)} | ${formatVnd(Number(item.price) * Number(item.quantity))} |`;
-      }),
-      ''
-    ];
-    if (discounts[0]) {
-      lines.push(`Tạm tính: ${formatVnd(discounts[0].subtotal)}`);
-      lines.push(`Giảm giá (${discounts[0].code}): −${formatVnd(discounts[0].discount)}`);
-      lines.push('');
-    }
-    lines.push(`**Tổng cộng: ${formatVnd(order.total)}**`);
-
-    const billExporterUrl = (process.env.BILL_EXPORTER_URL || 'http://bill-exporter:3999').replace(/\/$/, '');
     let response;
     try {
-      response = await fetch(`${billExporterUrl}/export`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ markdown: lines.join('\n') }),
-        signal: AbortSignal.timeout(30000)
-      });
+      response = await callBillExporter('preview', req.body);
+    } catch (fetchErr) {
+      logControllerError('orderController', 'previewInvoice', fetchErr);
+      return res.status(502).json({ message: 'Không thể kết nối dịch vụ xuất hóa đơn.' });
+    }
+
+    const html = await response.text().catch(() => '');
+    if (!response.ok) {
+      return res.status(response.status).json({ message: html || 'Không thể xem trước hóa đơn.' });
+    }
+    res.set('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  } catch (err) {
+    logControllerError('orderController', 'previewInvoice', err);
+    return sendDatabaseError(res, err);
+  }
+};
+
+exports.exportInvoice = async (req, res) => {
+  try {
+    const [orders] = await db.query('SELECT id FROM orders WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
+    if (orders.length === 0) return res.status(404).json({ message: 'Order not found' });
+
+    let response;
+    try {
+      response = await callBillExporter('export', req.body);
     } catch (fetchErr) {
       logControllerError('orderController', 'exportInvoice', fetchErr);
       return res.status(502).json({ message: 'Không thể kết nối dịch vụ xuất hóa đơn.' });
@@ -190,6 +238,7 @@ exports.exportInvoice = async (req, res) => {
       return res.status(response.status).json({ message: text || 'Không thể xuất hóa đơn PDF.' });
     }
 
+    const orderCode = 'MC-' + String(orders[0].id).padStart(5, '0');
     const pdf = Buffer.from(await response.arrayBuffer());
     res.set({
       'Content-Type': 'application/pdf',
