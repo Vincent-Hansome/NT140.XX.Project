@@ -66,30 +66,82 @@
       if (!filters || !products.length) return;
       const search = document.querySelector('[data-catalog-search]');
       const fields = search.elements;
-      const fold = value => String(value || '').toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g,'d').trim();
+      const productById = new Map(products.map(product => [String(product.id), product]));
       const allOptions = products.flatMap(product => product.variants);
       for (const field of ['size','color']) {
         const values = [...new Set(allOptions.map(option => option[field]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi',{numeric:true}));
         values.forEach(value => fields[field].add(new Option(value,value)));
       }
-      let categoryId = '';
+      let categoryId = '', searchResults = null, searchTimer = null, searchSeq = 0;
       function apply() {
+        const source = searchResults ?? products;
         const min = fields.minPrice.valueAsNumber, max = fields.maxPrice.valueAsNumber;
+        const needsVariantFilter = Boolean(fields.size.value || fields.color.value || fields.inStock.checked);
         const rows = [];
-        for (const product of products) {
-          if (categoryId && String(product.category_id)!==categoryId) continue;
-          if (!fold(product.name).includes(fold(fields.query.value)) || product.price < min || product.price > max) continue;
-          const match = product.variants.find(option => (!fields.size.value || fields.size.value===option.size) &&
-            (!fields.color.value || fields.color.value===option.color) && (!fields.inStock.checked || option.stock>0));
-          if (match) rows.push((fields.size.value || fields.color.value || fields.inStock.checked) ? {...product,matchId:match.id} : product);
+        for (const product of source) {
+          if (categoryId && String(product.category_id) !== categoryId) continue;
+          const price = Number(product.price);
+          if (price < min || price > max) continue;
+          if (Array.isArray(product.variants) && product.variants.length) {
+            const match = product.variants.find(option => (!fields.size.value || fields.size.value === option.size) &&
+              (!fields.color.value || fields.color.value === option.color) && (!fields.inStock.checked || option.stock > 0));
+            if (match) rows.push(needsVariantFilter ? { ...product, matchId: match.id } : product);
+            else if (!needsVariantFilter) rows.push(product);
+          } else if (!needsVariantFilter || (
+            (!fields.size.value || fields.size.value === product.size) &&
+            (!fields.color.value || fields.color.value === product.color) &&
+            (!fields.inStock.checked || Number(product.stock) > 0)
+          )) {
+            rows.push(product);
+          }
         }
         render(rows);
       }
-      search.addEventListener('input',apply);
-      search.addEventListener('submit',event=>{event.preventDefault(); apply();});
-      search.addEventListener('reset',()=>{
-        categoryId='';
-        filters.querySelectorAll('[data-category]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.category==='')));
+      async function runSearch(rawQuery) {
+        const seq = ++searchSeq;
+        try {
+          const found = await A.request(`/products/search?q=${encodeURIComponent(rawQuery)}`);
+          if (seq !== searchSeq) return;
+          searchResults = Array.isArray(found)
+            ? found.map(row => {
+                const full = row.id != null ? productById.get(String(row.id)) : null;
+                return full ? { ...full, ...row } : row;
+              })
+            : [];
+          apply();
+        } catch (err) {
+          if (seq !== searchSeq) return;
+          if (count) count.textContent = '';
+          const text = err.status === 401 ? 'Vui lòng đăng nhập để tìm kiếm sản phẩm.' : err.message;
+          grid.innerHTML = `<p class="shop-status shop-error" role="alert">${A.escape(text)}</p>`;
+        }
+      }
+      search.addEventListener('input', event => {
+        if (event.target === fields.query) {
+          clearTimeout(searchTimer);
+          const query = fields.query.value;
+          if (!query.trim()) {
+            searchSeq++;
+            searchResults = null;
+            apply();
+            return;
+          }
+          searchTimer = setTimeout(() => runSearch(query), 250);
+          return;
+        }
+        apply();
+      });
+      search.addEventListener('submit', event => {
+        event.preventDefault();
+        clearTimeout(searchTimer);
+        runSearch(fields.query.value);
+      });
+      search.addEventListener('reset', () => {
+        clearTimeout(searchTimer);
+        searchSeq++;
+        searchResults = null;
+        categoryId = '';
+        filters.querySelectorAll('[data-category]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.category === '')));
         requestAnimationFrame(apply);
       });
       const categories = await A.request('/categories').catch(() => []);
@@ -377,13 +429,13 @@
           window.sessionStorage.setItem(storageKey,key);
           pendingKey=key;
         }
-        await A.request('/orders',{method:'POST',headers:{'Idempotency-Key':pendingKey},body:JSON.stringify(
+        const order = await A.request('/orders',{method:'POST',headers:{'Idempotency-Key':pendingKey},body:JSON.stringify(
           savedOffer ? {coupon:savedOffer.code,expected_total:savedOffer.total} : {}
         )});
         // Remove only after a definitive success. Network/5xx failures retain the
         // same key across retry, reload and cart changes in this browser tab.
         try{window.sessionStorage.removeItem(storageKey);window.sessionStorage.removeItem(storageKey + ':offer');}catch{}
-        location.assign('/orders');
+        location.assign(order?.orderId ? `/orders?invoice=${encodeURIComponent(order.orderId)}#order-${encodeURIComponent(order.orderId)}` : '/orders');
       }catch(err){
         if (savedOffer && [400,409,422].includes(err.status)) {
           window.sessionStorage.removeItem(storageKey);

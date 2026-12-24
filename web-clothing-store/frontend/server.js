@@ -1,4 +1,4 @@
-﻿const { createProxyMiddleware } = require('http-proxy-middleware');
+const { createProxyMiddleware } = require('http-proxy-middleware');
 const express = require('express');
 const path = require('path');
 const ejs = require('ejs');
@@ -37,6 +37,7 @@ app.get('/wishlist', page('profile/wishlist', { pageTitle: 'Sản phẩm yêu th
 app.get('/notifications', page('profile/notifications', { pageTitle: 'Thông báo' }));
 app.get('/admin/reports', page('admin/reports', { pageTitle: 'Báo cáo bán hàng' }));
 app.get('/support', page('support/tickets', { pageTitle: 'Hỗ trợ khách hàng' }));
+app.get('/contact', page('contact/contact', { pageTitle: 'Liên hệ' }));
 app.get('/admin/support', page('admin/support', { pageTitle: 'Yêu cầu hỗ trợ' }));
 app.get('/orders', page('admin/orders', { pageTitle: 'Đơn hàng' }));
 app.get('/admin', page('admin/dashboard', { pageTitle: 'Quản trị' }));

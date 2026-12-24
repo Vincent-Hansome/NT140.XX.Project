@@ -113,7 +113,7 @@ test('checkout retains its key across a lost response, reload and changed cart; 
   await b.button.listeners.click();
   assert.equal(submitted[1],submitted[0]);
   assert.equal(storage.has('moc-checkout:1'),false);
-  assert.deepEqual(state.navigations,['/orders']);
+  assert.deepEqual(state.navigations,['/orders?invoice=1#order-1']);
   const c=checkoutRoot();
   store({'[data-checkout-page]':c.root},api,FormData,{storage});await flush();
   await c.button.listeners.click();
@@ -131,7 +131,7 @@ test('pending checkout can be resolved after reload even with an empty cart',asy
   },FormData,{storage});await flush();
   assert.equal(a.button.disabled,false);
   await a.button.listeners.click();
-  assert.equal(sent,key);assert.deepEqual(state.navigations,['/orders']);
+  assert.equal(sent,key);assert.deepEqual(state.navigations,['/orders?invoice=1#order-1']);
 });
 
 test('checkout double click sends only one request',async()=>{

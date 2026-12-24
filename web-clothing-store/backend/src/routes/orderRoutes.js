@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
 
 const orderController = require('../controllers/orderController');
@@ -25,6 +25,7 @@ router.patch('/admin/returns/:id', requireAuth, requireAdmin, validateIdParam, c
 router.patch('/admin/:id/status', requireAuth, requireAdmin, validateIdParam, commerce.advance);
 router.post('/coupon-preview', requireAuth, commerce.preview);
 router.get('/:id/activity', requireAuth, validateIdParam, commerce.activity);
+router.get('/:id/invoice', requireAuth, validateIdParam, orderController.exportInvoice);
 router.post('/:id/returns', requireAuth, validateIdParam, commerce.requestReturn);
 
 // Khách hàng: tạo và xem đơn của chính mình

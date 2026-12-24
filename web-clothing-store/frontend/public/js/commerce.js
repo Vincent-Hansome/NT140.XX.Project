@@ -85,7 +85,9 @@
         ${returns}${completed ? '<a class="commerce-review" href="/products/'+e(item.product_id)+'#reviews">Đánh giá sản phẩm</a>'+returnForm(item,Number(item.quantity)-used) : ''}</div>`;
     }).join('');
     const discount = activity.discount;
+    const base = (window.MOC_API || '/api').replace(/\/$/, '');
     return `<div class="commerce-detail"><section><h3>Tiến trình đơn hàng</h3><ol class="commerce-timeline">${timeline}</ol>
+      <p><a class="commerce-review" href="${e(base)}/orders/${e(id)}/invoice">Xuất hóa đơn PDF</a></p>
       <a class="commerce-review" href="/support?order=${e(id)}">Liên hệ hỗ trợ về đơn này</a></section>
       <section><h3>Sản phẩm đã đặt</h3>${items}
       ${discount ? '<p>Tạm tính '+e(api.money(discount.subtotal))+' · Mã '+e(discount.code)+' giảm '+e(api.money(discount.discount))+'</p>' : ''}
@@ -99,8 +101,36 @@
       panel.innerHTML = detailMarkup(data,activity);
       panel.dataset.loaded='true';
     }
+    async function downloadInvoice(id) {
+      const base = (window.MOC_API || '/api').replace(/\/$/, '');
+      message.textContent = `Đang xuất hóa đơn PDF cho đơn ${number(id)}…`;
+      try {
+        const res = await fetch(`${base}/orders/${encodeURIComponent(id)}/invoice`, { credentials: 'include' });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || 'Không thể xuất hóa đơn PDF.');
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `hoa-don-${number(id)}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        message.textContent = `Đã xuất hóa đơn PDF cho đơn ${number(id)}.`;
+      } catch (err) {
+        message.textContent = `Đặt hàng thành công, nhưng chưa xuất được hóa đơn: ${err.message}`;
+      }
+    }
     try {
       const orders = await api.request('/orders');
+      const invoiceId = new URLSearchParams(location.search).get('invoice');
+      if (invoiceId && /^\d+$/.test(invoiceId)) {
+        history.replaceState(null, '', location.pathname + location.hash);
+        downloadInvoice(invoiceId);
+      }
       if (!orders.length) {
         list.innerHTML = '<div class="empty-state"><p>Bạn chưa có đơn hàng nào.</p><a class="button button-dark" href="/products">Khám phá bộ sưu tập</a></div>';
         return;
