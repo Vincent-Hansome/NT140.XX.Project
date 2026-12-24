@@ -294,46 +294,50 @@ test('admin form submits its revision, preserves a stale draft and saves a fresh
   assert.equal(form.hidden, true);
   assert.match(message.textContent, /Đã cập nhật/);
 });
-test('password changes require opening the profile disclosure; cancel clears it and submit reports the outcome', async () => {
+test('email changes require opening the profile disclosure; cancel clears it and submit sends POST with new email', async () => {
   for (const success of [true, false]) {
-    const message = element(), button = element(), toggle = element(), cancel = element();
-    let focus, expanded, writes = 0;
+    const message = element(), button = element(), toggle = element(), cancel = element(), emailDisplay = element();
+    let focus, expanded, writes = 0, sentRequest;
     toggle.focus = () => { focus = 'toggle'; };
     toggle.setAttribute = (name, value) => { if (name === 'aria-expanded') expanded = value; };
-    const form = element({ '[data-password-message]': message, 'button[type="submit"]': button,
-      '[data-password-cancel]': cancel });
+    const form = element({ '[data-email-message]': message, 'button[type="submit"]': button,
+      '[data-email-cancel]': cancel });
     form.hidden = true;
-    form.elements = { currentPassword: { focus() { focus = 'currentPassword'; } } };
-    form.reset = () => { form.elements.currentPassword.value = ''; };
-    const profile = element({ '[data-password-change-form]': form, '[data-password-toggle]': toggle, '[data-profile-message]': element(),
-      '[data-profile-name]': element(), '[data-profile-email]': element(), '[data-profile-created]': element(),
+    form.elements = { email: { focus() { focus = 'email'; } } };
+    form.reset = () => { form.elements.email.value = ''; };
+    const profile = element({ '[data-email-change-form]': form, '[data-email-toggle]': toggle, '[data-profile-message]': element(),
+      '[data-profile-name]': element(), '[data-profile-email]': emailDisplay, '[data-profile-created]': element(),
       '.profile-loading': element(), '.profile-content': element() });
     const context = { window: { MocApi: { request: async (route, options) => {
-      if (options) writes++;
-      if (options && !success) throw new Error('Current password is incorrect');
-      return route === '/cart' ? [] : {};
+      if (options) { writes++; sentRequest = { route, options }; }
+      if (options && !success) throw new Error('Email is already in use');
+      return route === '/cart' ? [] : route === '/users/me/email' ? { email: 'new@example.com' } : {};
     } } }, document: { querySelector: s => s === '[data-profile-page]' ? profile : s === '#cart-count' ? element() : null,
       addEventListener() {} }, location: { assign(url) { context.destination = url; } },
-      FormData: class { entries() { return [['currentPassword', 'old'], ['newPassword', 'new']]; } } };
+      FormData: class { entries() { return [['email', 'new@example.com']]; } } };
     vm.runInNewContext(storeSource, context);
     await flush();
     assert.equal(form.hidden, true);
     toggle.listeners.click();
     assert.equal(form.hidden, false);
     assert.equal(expanded, 'true');
-    assert.equal(focus, 'currentPassword');
-    form.elements.currentPassword.value = 'unsaved password';
+    assert.equal(focus, 'email');
+    form.elements.email.value = 'unsaved@example.com';
     cancel.listeners.click();
     assert.equal(form.hidden, true);
     assert.equal(expanded, 'false');
     assert.equal(focus, 'toggle');
-    assert.equal(form.elements.currentPassword.value, '');
+    assert.equal(form.elements.email.value, '');
     assert.equal(writes, 0);
     toggle.listeners.click();
     await form.listeners.submit({ preventDefault() {} });
     assert.equal(writes, 1);
-    assert.equal(context.destination, success ? '/login?reason=password-changed' : undefined);
-    assert.match(message.textContent, success ? /đăng nhập lại/ : /incorrect/);
+    assert.equal(sentRequest.route, '/users/me/email');
+    assert.equal(sentRequest.options.method, 'POST');
+    assert.deepEqual(JSON.parse(sentRequest.options.body), { email: 'new@example.com' });
+    assert.equal(context.destination, undefined);
+    if (success) assert.equal(emailDisplay.textContent, 'new@example.com');
+    assert.match(message.textContent, success ? /đã được cập nhật/ : /already in use/);
     assert.equal(button.disabled, false);
   }
 });

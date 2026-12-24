@@ -330,41 +330,41 @@
   const profile = document.querySelector('[data-profile-page]');
   if (profile) {
     const message=profile.querySelector('[data-profile-message]');
-    const passwordForm = profile.querySelector('[data-password-change-form]');
-    const passwordToggle = profile.querySelector('[data-password-toggle]');
-    const cancel = passwordForm.querySelector('[data-password-cancel]');
-    const passwordMessage = passwordForm.querySelector('[data-password-message]');
-    const submit = passwordForm.querySelector('button[type="submit"]');
+    const emailForm = profile.querySelector('[data-email-change-form]');
+    const emailToggle = profile.querySelector('[data-email-toggle]');
+    const cancel = emailForm.querySelector('[data-email-cancel]');
+    const emailMessage = emailForm.querySelector('[data-email-message]');
+    const submit = emailForm.querySelector('button[type="submit"]');
 
-    function closePasswordForm() {
-      passwordForm.reset();
-      setMessage(passwordMessage, '');
-      passwordForm.hidden = true;
-      passwordToggle.setAttribute('aria-expanded', 'false');
-      passwordToggle.focus();
+    function closeEmailForm() {
+      emailForm.reset();
+      setMessage(emailMessage, '');
+      emailForm.hidden = true;
+      emailToggle.setAttribute('aria-expanded', 'false');
+      emailToggle.focus();
     }
-    passwordToggle.addEventListener('click', () => {
-      if (!passwordForm.hidden) return closePasswordForm();
-      passwordForm.hidden = false;
-      passwordToggle.setAttribute('aria-expanded', 'true');
-      passwordForm.elements.currentPassword.focus();
+    emailToggle.addEventListener('click', () => {
+      if (!emailForm.hidden) return closeEmailForm();
+      emailForm.hidden = false;
+      emailToggle.setAttribute('aria-expanded', 'true');
+      emailForm.elements.email.focus();
     });
-    cancel.addEventListener('click', closePasswordForm);
-    passwordForm.addEventListener('submit', async e => {
+    cancel.addEventListener('click', closeEmailForm);
+    emailForm.addEventListener('submit', async e => {
       e.preventDefault();
-      if (passwordForm.hidden || submit.disabled) return;
-      submit.disabled = cancel.disabled = passwordToggle.disabled = true;
-      setMessage(passwordMessage,'');
-      const payload=Object.fromEntries(new FormData(passwordForm).entries());
+      if (emailForm.hidden || submit.disabled) return;
+      submit.disabled = cancel.disabled = emailToggle.disabled = true;
+      setMessage(emailMessage,'');
+      const payload=Object.fromEntries(new FormData(emailForm).entries());
       try {
-        await A.request('/users/me',{method:'PUT',body:JSON.stringify(payload)});
-        passwordForm.reset();
-        setMessage(passwordMessage,'Mật khẩu đã được cập nhật. Vui lòng đăng nhập lại.');
-        location.assign('/login?reason=password-changed');
+        const result = await A.request('/users/me/email',{method:'POST',body:JSON.stringify(payload)});
+        profile.querySelector('[data-profile-email]').textContent = result.email || payload.email;
+        emailForm.reset();
+        setMessage(emailMessage,'Email đã được cập nhật.');
       } catch(err) {
-        setMessage(passwordMessage,err.message,true);
+        setMessage(emailMessage,err.message,true);
       } finally {
-        submit.disabled = cancel.disabled = passwordToggle.disabled = false;
+        submit.disabled = cancel.disabled = emailToggle.disabled = false;
       }
     });
     (async () => {

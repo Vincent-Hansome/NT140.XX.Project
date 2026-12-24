@@ -10,20 +10,16 @@
         <div><dt>Email</dt><dd data-profile-email></dd></div>
         <div><dt>Thành viên từ</dt><dd data-profile-created></dd></div>
       </dl>
-      <button class="button button-outline" type="button" data-password-toggle aria-expanded="false" aria-controls="member-password">Đổi mật khẩu</button>
-      <form class="profile-password-form" id="member-password" data-password-change-form hidden aria-labelledby="password-title">
-        <h3 id="password-title">Đổi mật khẩu</h3>
-        <label>Mật khẩu hiện tại
-          <input name="currentPassword" type="password" required maxlength="1024" autocomplete="current-password">
+      <button class="button button-outline" type="button" data-email-toggle aria-expanded="false" aria-controls="member-email">Đổi email</button>
+      <form class="profile-password-form" id="member-email" data-email-change-form hidden aria-labelledby="email-title">
+        <h3 id="email-title">Đổi email</h3>
+        <label>Email mới
+          <input name="email" type="email" required maxlength="100" autocomplete="email" placeholder="ban@email.com">
         </label>
-        <label>Mật khẩu mới
-          <input name="newPassword" type="password" required minlength="8" maxlength="72" autocomplete="new-password" aria-describedby="password-hint">
-        </label>
-        <small id="password-hint">Ít nhất 8 ký tự, tối đa 72 byte UTF-8. Sau khi đổi, bạn cần đăng nhập lại.</small>
-        <p class="form-message" data-password-message role="status"></p>
+        <p class="form-message" data-email-message role="status"></p>
         <div class="member-form-actions">
-          <button class="button button-dark" type="submit">Lưu mật khẩu mới</button>
-          <button class="button button-outline" type="button" data-password-cancel>Hủy</button>
+          <button class="button button-dark" type="submit">Lưu email mới</button>
+          <button class="button button-outline" type="button" data-email-cancel>Hủy</button>
         </div>
       </form>
     </section>

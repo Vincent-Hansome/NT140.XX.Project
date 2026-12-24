@@ -6,6 +6,7 @@ const { logControllerError } = require('../utils/controllerLogger');
 const router = express.Router();
 const internalAddresses = new BlockList();
 internalAddresses.addAddress('127.0.0.1');
+internalAddresses.addAddress('::1', 'ipv6');
 internalAddresses.addSubnet('172.16.0.0', 12);
 
 function requireInternal(req, res, next) {
@@ -14,7 +15,10 @@ function requireInternal(req, res, next) {
   res.set('Cache-Control', 'no-store');
 
   if (!version || !internalAddresses.check(address, version === 6 ? 'ipv6' : 'ipv4')) {
-    return res.status(403).json({ status: 'forbidden' });
+    return res
+      .status(403)
+      .type('text/plain')
+      .send('403 forbidden, this page can only be seen internally (localhost:3001/admin/accounts)');
   }
   next();
 }

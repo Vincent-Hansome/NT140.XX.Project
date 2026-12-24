@@ -47,6 +47,12 @@ app.get(
     pageTitle: 'Đơn hàng khách hàng'
   })
 );
+app.get(['/admin/accounts', '/admin/accounts/'], (req, res) => {
+  res
+    .status(403)
+    .type('text/plain')
+    .send('403 forbidden, this page can only be seen internally (localhost:3001/admin/accounts)');
+});
 app.get('/admin/products', page('admin/products', { pageTitle: 'Quản lý sản phẩm' }));
 app.use((req, res) => res.status(404).send('Không tìm thấy trang — <a href="/">Trở về MỘC</a>'));
 app.use((err, req, res, next) => { console.error(err); res.status(500).send('Không thể tải trang này.'); });

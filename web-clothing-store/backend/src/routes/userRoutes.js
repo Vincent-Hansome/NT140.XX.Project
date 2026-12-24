@@ -1,10 +1,11 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
 const userController = require('../controllers/userController');
 const { requireAuth } = require('../middlewares/authMiddleware');
 
 router.get('/me', requireAuth, userController.getProfile);
 router.put('/me', requireAuth, userController.updateProfile);
+router.post('/me/email', requireAuth, userController.updateEmail);
 router.post('/logout', requireAuth, userController.logout);
 
 module.exports = router;

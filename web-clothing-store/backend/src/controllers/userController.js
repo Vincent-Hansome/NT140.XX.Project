@@ -4,6 +4,8 @@ const db = require('../config/db');
 const { clearAuthCookie } = require('../config/authCookie');
 const {
   isObjectBody,
+  normalizeEmail,
+  validateEmail,
   validateLoginPassword,
   validateName,
   validateNewPassword
@@ -108,6 +110,33 @@ exports.updateProfile = async (req, res) => {
     return res.json({ message: 'Profile updated' });
   } catch (err) {
     logControllerError('userController', 'updateProfile', err);
+    return sendDatabaseError(res, err);
+  }
+};
+
+exports.updateEmail = async (req, res) => {
+  if (!isObjectBody(req.body)) {
+    return res.status(400).json({ message: 'Request body must be a JSON object' });
+  }
+
+  const emailError = validateEmail(req.body.email);
+  if (emailError) return res.status(400).json({ message: emailError });
+
+  const email = normalizeEmail(req.body.email);
+  try {
+    const [result] = await db.query(
+      'UPDATE users SET email = ? WHERE id = ?',
+      [email, req.user.id]
+    );
+    if (result.affectedRows !== 1) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    return res.json({ message: 'Email updated', email });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: 'Email is already in use' });
+    }
+    logControllerError('userController', 'updateEmail', err);
     return sendDatabaseError(res, err);
   }
 };
